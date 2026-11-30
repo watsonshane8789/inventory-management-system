@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <title>STEP — Error</title>
+  <style>
+    /* Design tokens — same values as styles/variables.css */
+    :root {
+      --bg: #F5F5F6;
+      --surface: #FFFFFF;
+      --border: #CDCDD2;
+      --text: #1D0638;
+      --text-dim: #776A88;
+      --primary: #442EE0;
+      --primary-l: #DAD5F9;
+      --accent: #8F82EC;
+      --red: #EE5340;
+      --radius: 6px;
+      --shadow: 0 1px 3px rgba(29, 6, 56, .1);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1D0638;
+        --surface: #373741;
+        --border: #55555E;
+        --text: #FFFFFF;
+        --text-dim: #AFAFB3;
+        --primary: #6958E6;
+        --primary-l: rgba(68, 46, 224, .20);
+        --accent: #B4ABF3;
+        --red: #F17566;
+        --shadow: 0 1px 3px rgba(0, 0, 0, .4);
+        color-scheme: dark;
+      }
+
+      .error-view__icon {
+        filter: invert(1);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      height: 100%;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'FK CARIAD', system-ui, sans-serif;
+      font-weight: 400;
+    }
+
+    .error-view {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1.5rem;
+      text-align: center;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    /* ---------- Artwork ---------- */
+
+    .error-view__stage {
+      display: grid;
+      place-items: center;
+      width: clamp(180px, 40vmin, 280px);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: var(--primary-l);
+    }
+
+    .error-view__icon {
+      display: block;
+      width: 68%;
+      height: 68%;
+      object-fit: contain;
+      animation: error-drop 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    }
+
+    .error-view__code {
+      margin: 1.25rem 0 0.25rem;
+      font-size: clamp(3rem, 10vmin, 4.5rem);
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: 0.12em;
+      text-indent: 0.12em;
+      color: var(--primary);
+    }
+
+    /* ---------- Copy ---------- */
+
+    .error-view__title {
+      margin: 0 0 0.5rem;
+      font-size: 1.75rem;
+      font-weight: 600;
+    }
+
+    .error-view__text {
+      max-width: 44ch;
+      margin: 0 0 1.25rem;
+      line-height: 1.6;
+      color: var(--text-dim);
+    }
+
+    .error-view__path {
+      max-width: min(100%, 520px);
+      margin-bottom: 1.75rem;
+      padding: 0.4rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      font-size: 0.875rem;
+      color: var(--red);
+      overflow-wrap: anywhere;
+    }
+
+    .error-view__path[hidden] {
+      display: none;
+    }
+
+    /* ---------- Actions ---------- */
+
+    .error-view__actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.75rem;
+    }
+
+    .error-view__btn {
+      padding: 0.6rem 1.25rem;
+      border: 1px solid transparent;
+      border-radius: var(--radius);
+      font-family: inherit;
+      font-size: 0.9375rem;
+      font-weight: 500;
+      line-height: 1.4;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .error-view__btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .error-view__btn--primary {
+      background: var(--primary);
+      color: var(--bg);
+    }
+
+    .error-view__btn--primary:hover {
+      background: var(--accent);
+    }
+
+    .error-view__btn--secondary {
+      background: var(--surface);
+      border-color: var(--border);
+      color: var(--text);
+    }
+
+    .error-view__btn--secondary:hover {
+      border-color: var(--accent);
+      background: var(--primary-l);
+    }
+
+    /* ---------- Motion ---------- */
+
+    @keyframes error-drop {
+      from {
+        opacity: 0;
+        transform: translateY(-18px) rotate(-8deg);
+      }
+
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .error-view__icon {
+        animation: none;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <section class="error-view">
+    <div class="error-view__stage">
+      <img class="error-view__icon" src="/cariad_accident_nc_rgb.svg" alt="" />
+    </div>
+
+    <p class="error-view__code" id="code" aria-hidden="true">Error</p>
+    <h1 class="error-view__title" id="title">Something went wrong</h1>
+
+    <p class="error-view__text" id="message">
+      The server could not complete your request. Please try again in a moment.
+    </p>
+
+    <code class="error-view__path" id="path" hidden></code>
+
+    <div class="error-view__actions">
+      <button type="button" class="error-view__btn error-view__btn--secondary" onclick="history.back()">Go back</button>
+      <a href="/" class="error-view__btn error-view__btn--primary">Go to dashboard</a>
+    </div>
+  </section>
+
+  <script>
+    (function () {
+      var texts = {
+        403: ['Access denied', 'You do not have permission to open this address.'],
+        404: ['Page not found', 'No page matches this address. It may have been moved, or the link is mistyped.'],
+        500: ['Server error', 'The server ran into a problem. Please try again in a moment.'],
+        502: ['Server unavailable', 'The server is temporarily unavailable. Please try again in a moment.'],
+        503: ['Service unavailable', 'The service is temporarily unavailable. Please try again in a moment.'],
+        504: ['Server timeout', 'The server took too long to respond. Please try again in a moment.']
+      };
+
+      // nginx keeps the original status code when it serves this page,
+      // so read it from the navigation entry (falls back to ?code=).
+      var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      var code = (nav && nav.responseStatus) || Number(new URLSearchParams(location.search).get('code')) || 0;
+
+      if (code >= 400) {
+        document.getElementById('code').textContent = code;
+        document.title = 'STEP — ' + code;
+      }
+      if (texts[code]) {
+        document.getElementById('title').textContent = texts[code][0];
+        document.getElementById('message').textContent = texts[code][1];
+      }
+
+      // The browser URL stays the one that failed, so show it.
+      var failed = location.pathname + location.search;
+      if (failed !== '/error.html') {
+        var path = document.getElementById('path');
+        path.textContent = failed;
+        path.hidden = false;
+      }
+    })();
+  </script>
+</body>
+
+</html>

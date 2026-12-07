@@ -1,0 +1,381 @@
+diff -ruN group-adas-testing-toolchain-main/src/step/apps/web/src/api/campaigns.ts group-adas-testing-toolchain-main/src/step/apps/web/src/api/campaigns.ts
+--- group-adas-testing-toolchain-main/src/step/apps/web/src/api/campaigns.ts	2026-12-03 09:07:09.000000000 +0000
++++ b/group-adas-testing-toolchain-main/src/step/apps/web/src/api/campaigns.ts	2026-12-07 06:07:10.707521153 +0000
+@@ -6,11 +6,18 @@
+ 
+ import type { Campaign } from '@step/contracts';
+ import { apiDelete, apiGet, apiPost, apiPatch, type RequestOptions } from './http_client';
++import type { CampaignSecretName } from './simhub';
+ 
+ export interface CreateCampaignInput {
+     name: string;
+     description?: string;
++    /** Name of the selected SimHub template. */
+     targetEnvironment: string;
++    /** Id of the selected template version. */
++    templateId: string;
++    templateVersion: string;
++    /** Values for the SimHub secrets; the backend does not persist them. */
++    secrets: Record<CampaignSecretName, string>;
+     selectedRequirementIds: string[];
+     selectedTestCaseIds: string[];
+     createdBy: string;
+diff -ruN group-adas-testing-toolchain-main/src/step/apps/web/src/api/http_client.ts group-adas-testing-toolchain-main/src/step/apps/web/src/api/http_client.ts
+--- group-adas-testing-toolchain-main/src/step/apps/web/src/api/http_client.ts	2026-12-03 09:07:09.000000000 +0000
++++ b/group-adas-testing-toolchain-main/src/step/apps/web/src/api/http_client.ts	2026-12-07 06:07:31.678500570 +0000
+@@ -74,7 +74,7 @@
+     const url = resolveUrl(path, query);
+     const response = await fetch(url, {
+         method: 'GET',
+-        headers: authHeaders(options?.token),
++        headers: { ...authHeaders(options?.token), ...options?.headers },
+         signal: options?.signal,
+         credentials: 'include', // F11: Include cookies for session-based auth
+     });
+diff -ruN group-adas-testing-toolchain-main/src/step/apps/web/src/api/simhub.ts group-adas-testing-toolchain-main/src/step/apps/web/src/api/simhub.ts
+--- group-adas-testing-toolchain-main/src/step/apps/web/src/api/simhub.ts	2026-12-03 09:07:09.000000000 +0000
++++ b/group-adas-testing-toolchain-main/src/step/apps/web/src/api/simhub.ts	2026-12-07 06:07:10.707316975 +0000
+@@ -4,7 +4,7 @@
+ // \copyright (C) 2026 Cariad SE. All rights reserved.
+ //============================================================================================================
+ 
+-import { apiGet } from './http_client';
++import { apiGet, type RequestOptions } from './http_client';
+ 
+ /** Sent with a save so the backend can report a SimHub sign-in for this request. */
+ export const SIMHUB_LOGIN_FLOW_HEADER = 'X-SimHub-Login-Flow-Id';
+@@ -48,3 +48,27 @@
+         await new Promise((resolve) => setTimeout(resolve, intervalMs));
+     }
+ }
++
++/** Secrets a campaign needs to start its SimHub job. Entered by the user, never stored by STEP. */
++export const CAMPAIGN_SECRET_NAMES = [
++    'JFROG_DEVSTACK_TOKEN',
++    'JFROG_HUB_TOKEN',
++    'GIT_HUB_TOKEN',
++    'GHE_GIT_TOKEN',
++    'WTAMU_ID',
++] as const;
++
++export type CampaignSecretName = (typeof CAMPAIGN_SECRET_NAMES)[number];
++
++/** One version of a SimHub template, as returned by GET /simhub/templates. */
++export interface SimHubTemplate {
++    id: string;
++    name: string;
++    version: string;
++}
++
++/** Lists the project's SimHub templates. `flowId` lets the backend report a SimHub sign-in while the CLI runs. */
++export function listSimHubTemplates(flowId?: string, options?: RequestOptions): Promise<SimHubTemplate[]> {
++    const headers = flowId ? { ...options?.headers, [SIMHUB_LOGIN_FLOW_HEADER]: flowId } : options?.headers;
++    return apiGet<SimHubTemplate[]>('/simhub/templates', undefined, { ...options, headers });
++}
+diff -ruN group-adas-testing-toolchain-main/src/step/apps/web/src/hooks/use_simhub_templates.ts group-adas-testing-toolchain-main/src/step/apps/web/src/hooks/use_simhub_templates.ts
+--- group-adas-testing-toolchain-main/src/step/apps/web/src/hooks/use_simhub_templates.ts	1970-01-01 00:00:00.000000000 +0000
++++ b/group-adas-testing-toolchain-main/src/step/apps/web/src/hooks/use_simhub_templates.ts	2026-12-07 06:07:10.711259311 +0000
+@@ -0,0 +1,66 @@
++//============================================================================================================
++// C O P Y R I G H T
++//------------------------------------------------------------------------------------------------------------
++// \copyright (C) 2026 Cariad SE. All rights reserved.
++//============================================================================================================
++
++import { useQuery } from '@tanstack/react-query';
++import { useMemo, useState } from 'react';
++import { listSimHubTemplates, newSimHubLoginFlowId, watchSimHubLogin, type SimHubTemplate } from '../api';
++
++const TEMPLATES_STALE_MS = 5 * 60 * 1000;
++
++/** Compares dotted version strings numerically where possible, so "10.0.0" sorts after "9.0.0". */
++function compareVersions(a: string, b: string): number {
++    return a.localeCompare(b, undefined, { numeric: true });
++}
++
++/**
++ * Loads the SimHub templates once when the component using it mounts (i.e. when the campaign form opens) and
++ * caches them, so reopening the form is instant. Also reports a SimHub sign-in that the CLI may need.
++ */
++export function useSimHubTemplates() {
++    const [loginUrl, setLoginUrl] = useState<string | null>(null);
++
++    const query = useQuery({
++        queryKey: ['simhub-templates'],
++        staleTime: TEMPLATES_STALE_MS,
++        retry: false, // the CLI call is slow; show the error instead of silently repeating it
++        queryFn: async ({ signal }) => {
++            const flowId = newSimHubLoginFlowId();
++            let finished = false;
++            void watchSimHubLogin(flowId, () => finished, (authUrl) => {
++                // Not opened by a click, so the browser may block the tab; the form then shows a link instead.
++                if (!window.open(authUrl, '_blank')) {
++                    setLoginUrl(authUrl);
++                }
++            });
++            try {
++                return await listSimHubTemplates(flowId, { signal });
++            } finally {
++                finished = true;
++                setLoginUrl(null);
++            }
++        },
++    });
++
++    // One entry per template name; the versions (each with its own id) go in the second dropdown.
++    const versionsByName = useMemo(() => {
++        const map = new Map<string, SimHubTemplate[]>();
++        (query.data ?? []).forEach((template) => {
++            map.set(template.name, [...(map.get(template.name) ?? []), template]);
++        });
++        map.forEach((versions) => versions.sort((a, b) => compareVersions(b.version, a.version)));
++        return map;
++    }, [query.data]);
++
++    const templateNames = useMemo(() => [...versionsByName.keys()].sort((a, b) => a.localeCompare(b)), [versionsByName]);
++
++    return {
++        templateNames,
++        versionsByName,
++        isLoading: query.isLoading,
++        error: query.error,
++        loginUrl,
++    };
++}
+diff -ruN group-adas-testing-toolchain-main/src/step/apps/web/src/views/campaign_builder_view.css group-adas-testing-toolchain-main/src/step/apps/web/src/views/campaign_builder_view.css
+--- group-adas-testing-toolchain-main/src/step/apps/web/src/views/campaign_builder_view.css	2026-12-03 09:07:09.000000000 +0000
++++ b/group-adas-testing-toolchain-main/src/step/apps/web/src/views/campaign_builder_view.css	2026-12-07 06:07:31.678714954 +0000
+@@ -14,6 +14,7 @@
+ }
+ 
+ .campaign-builder-form__field input,
++.campaign-builder-form__field select,
+ .campaign-builder-form__field textarea {
+     padding: 0.5rem 0.75rem;
+     border: 1px solid var(--border);
+@@ -25,6 +26,11 @@
+     resize: vertical;
+ }
+ 
++.campaign-builder-form__field select:disabled {
++    color: var(--text-dim);
++    cursor: not-allowed;
++}
++
+ .campaign-builder-form__error {
+     color: var(--red);
+     font-size: 0.8rem;
+diff -ruN group-adas-testing-toolchain-main/src/step/apps/web/src/views/campaign_builder_view.tsx group-adas-testing-toolchain-main/src/step/apps/web/src/views/campaign_builder_view.tsx
+--- group-adas-testing-toolchain-main/src/step/apps/web/src/views/campaign_builder_view.tsx	2026-12-03 09:07:09.000000000 +0000
++++ b/group-adas-testing-toolchain-main/src/step/apps/web/src/views/campaign_builder_view.tsx	2026-12-07 06:07:40.469628543 +0000
+@@ -10,15 +10,36 @@
+ import { useMutation } from '@tanstack/react-query';
+ import { useNavigate } from 'react-router-dom';
+ import { useState } from 'react';
+-import { createCampaign, getRelationships, newSimHubLoginFlowId, SIMHUB_LOGIN_FLOW_HEADER, watchSimHubLogin } from '../api';
++import {
++    CAMPAIGN_SECRET_NAMES,
++    createCampaign,
++    getRelationships,
++    newSimHubLoginFlowId,
++    SIMHUB_LOGIN_FLOW_HEADER,
++    watchSimHubLogin,
++} from '../api';
++import { useSimHubTemplates } from '../hooks/use_simhub_templates';
+ import { useCampaignDraft } from '../context/use_campaign_draft';
+ import { CampaignSelectionSummary } from '../components/campaign_selection_summary';
+ import './campaign_builder_view.css';
+ 
++const secretsSchema = z.object(
++    Object.fromEntries(CAMPAIGN_SECRET_NAMES.map((name) => [name, z.string().min(1, `${name} is required`)])) as Record<
++        (typeof CAMPAIGN_SECRET_NAMES)[number],
++        z.ZodString
++    >,
++);
++
+ const campaignFormSchema = z.object({
+     name: z.string().min(1, 'Name is required').max(200),
+     description: z.string().max(2000).optional(),
+-    targetEnvironment: z.string().min(1, 'Target environment is required'),
++    // Name of the selected SimHub template
++    targetEnvironment: z
++        .string({ required_error: 'Target environment is required' })
++        .min(1, 'Target environment is required'),
++    // Id of the selected template version
++    templateId: z.string({ required_error: 'Version is required' }).min(1, 'Version is required'),
++    secrets: secretsSchema,
+     createdBy: z.string().min(1, 'Created by is required'),
+ });
+ 
+@@ -34,13 +55,28 @@
+     const {
+         register,
+         handleSubmit,
++        watch,
++        setValue,
+         formState: { errors },
+     } = useForm<CampaignFormValues>({
+         resolver: zodResolver(campaignFormSchema),
+-        defaultValues: { name: '', description: '', targetEnvironment: '', createdBy: '' },
++        defaultValues: {
++            name: '',
++            description: '',
++            targetEnvironment: '',
++            templateId: '',
++            secrets: Object.fromEntries(CAMPAIGN_SECRET_NAMES.map((name) => [name, ''])) as CampaignFormValues['secrets'],
++            createdBy: '',
++        },
+     });
+ 
+-    const [loginUrl, setLoginUrl] = useState<string | null>(null);
++    // Templates are fetched when the form opens, so the dropdowns are ready by the time the user reaches them.
++    const templates = useSimHubTemplates();
++    const selectedTemplateName = watch('targetEnvironment');
++    const availableVersions = templates.versionsByName.get(selectedTemplateName) ?? [];
++
++    const [saveLoginUrl, setLoginUrl] = useState<string | null>(null);
++    const loginUrl = saveLoginUrl ?? templates.loginUrl;
+ 
+     const mutation = useMutation({
+         mutationFn: async (values: CampaignFormValues) => {
+@@ -77,6 +113,11 @@
+                         name: values.name,
+                         description: values.description,
+                         targetEnvironment: values.targetEnvironment,
++                        templateId: values.templateId,
++                        templateVersion:
++                            templates.versionsByName.get(values.targetEnvironment)?.find((t) => t.id === values.templateId)
++                                ?.version ?? '',
++                        secrets: values.secrets,
+                         selectedRequirementIds: [...requirementIds],
+                         selectedTestCaseIds: [...testCaseIds],
+                         createdBy: values.createdBy,
+@@ -118,13 +159,55 @@
+ 
+                 <label className="campaign-builder-form__field">
+                     <span>Target environment</span>
+-                    <input type="text" placeholder="e.g. simhub-staging" {...register('targetEnvironment')} />
++                    <select
++                        disabled={templates.isLoading || templates.templateNames.length === 0}
++                        {...register('targetEnvironment', {
++                            // A version belongs to one template, so changing the template clears the version.
++                            onChange: () => setValue('templateId', ''),
++                        })}
++                    >
++                        <option value="">{templates.isLoading ? 'Loading templates…' : 'Select a template'}</option>
++                        {templates.templateNames.map((name) => (
++                            <option key={name} value={name}>
++                                {name}
++                            </option>
++                        ))}
++                    </select>
+                     {errors.targetEnvironment && (
+                         <span className="campaign-builder-form__error">{errors.targetEnvironment.message}</span>
+                     )}
++                    {templates.error && (
++                        <span className="campaign-builder-form__error">
++                            Failed to load templates:{' '}
++                            {templates.error instanceof Error ? templates.error.message : 'Unknown error'}
++                        </span>
++                    )}
+                 </label>
+ 
+                 <label className="campaign-builder-form__field">
++                    <span>Version</span>
++                    <select disabled={availableVersions.length === 0} {...register('templateId')}>
++                        <option value="">Select a version</option>
++                        {availableVersions.map((template) => (
++                            <option key={template.id} value={template.id}>
++                                {template.version}
++                            </option>
++                        ))}
++                    </select>
++                    {errors.templateId && <span className="campaign-builder-form__error">{errors.templateId.message}</span>}
++                </label>
++
++                {CAMPAIGN_SECRET_NAMES.map((name) => (
++                    <label key={name} className="campaign-builder-form__field">
++                        <span>{name}</span>
++                        <input type="password" autoComplete="new-password" {...register(`secrets.${name}`)} />
++                        {errors.secrets?.[name] && (
++                            <span className="campaign-builder-form__error">{errors.secrets[name]?.message}</span>
++                        )}
++                    </label>
++                ))}
++
++                <label className="campaign-builder-form__field">
+                     <span>Created by</span>
+                     <input type="text" placeholder="your name or id" {...register('createdBy')} />
+                     {errors.createdBy && <span className="campaign-builder-form__error">{errors.createdBy.message}</span>}
+Binary files group-adas-testing-toolchain-main/src/step/services/api/src/step_api/__pycache__/app.cpython-312.pyc and group-adas-testing-toolchain-main/src/step/services/api/src/step_api/__pycache__/app.cpython-312.pyc differ
+Binary files group-adas-testing-toolchain-main/src/step/services/api/src/step_api/__pycache__/config.cpython-312.pyc and group-adas-testing-toolchain-main/src/step/services/api/src/step_api/__pycache__/config.cpython-312.pyc differ
+Binary files group-adas-testing-toolchain-main/src/step/services/api/src/step_api/adapters/__pycache__/testbench_port.cpython-312.pyc and group-adas-testing-toolchain-main/src/step/services/api/src/step_api/adapters/__pycache__/testbench_port.cpython-312.pyc differ
+Binary files group-adas-testing-toolchain-main/src/step/services/api/src/step_api/adapters/simhub/__pycache__/cli_adapter.cpython-312.pyc and group-adas-testing-toolchain-main/src/step/services/api/src/step_api/adapters/simhub/__pycache__/cli_adapter.cpython-312.pyc differ
+Binary files group-adas-testing-toolchain-main/src/step/services/api/src/step_api/adapters/simhub/__pycache__/mock.cpython-312.pyc and group-adas-testing-toolchain-main/src/step/services/api/src/step_api/adapters/simhub/__pycache__/mock.cpython-312.pyc differ
+diff -ruN group-adas-testing-toolchain-main/src/step/services/api/src/step_api/adapters/simhub/cli_adapter.py group-adas-testing-toolchain-main/src/step/services/api/src/step_api/adapters/simhub/cli_adapter.py
+--- group-adas-testing-toolchain-main/src/step/services/api/src/step_api/adapters/simhub/cli_adapter.py	2026-12-03 09:07:09.000000000 +0000
++++ b/group-adas-testing-toolchain-main/src/step/services/api/src/step_api/adapters/simhub/cli_adapter.py	2026-12-07 06:08:05.503677914 +0000
+@@ -26,7 +26,7 @@
+ 
+ from step_api.adapters.exceptions import SimHubCliError, SimHubTaskNotAvailableError
+ from step_api.adapters.simhub.login_flows import LoginFlowRegistry
+-from step_api.adapters.testbench_port import CampaignSubmission, ExecutionHandle, ITestbenchPort
++from step_api.adapters.testbench_port import CampaignSubmission, ExecutionHandle, ITestbenchPort, SimHubTemplate
+ from step_api.domain.models import ExecutionStatus
+ from step_api.logger import get_logger
+ 
+@@ -100,8 +100,10 @@
+         cli_path: str | os.PathLike[str] = DEFAULT_CLI_PATH,
+         job_file: str | os.PathLike[str] = DEFAULT_JOB_FILE,
+         timeout_seconds: float = 900.0,
++        project_id: str | None = None,
+     ) -> None:
+         self._login_flows = login_flows
++        self._project_id = project_id
+         self._cli_path = str(cli_path)
+         self._job_file = str(job_file)
+         self._timeout_seconds = timeout_seconds
+@@ -129,6 +131,25 @@
+         self._login_flows.complete(flow_id)
+         return job_id
+ 
++    async def list_templates(self, flow_id: str | None, template_name: str | None = None) -> list[SimHubTemplate]:
++        """Run `list-templates` and return the templates (one per version). Raises SimHubCliError if the CLI fails."""
++        args = ["list-templates"]
++        if self._project_id:
++            args += ["--project-id", self._project_id]
++        if template_name:
++            args += ["--template-name", template_name]
++
++        self._login_flows.start(flow_id)
++        try:
++            data = await asyncio.to_thread(self._run_json_command, flow_id, "list-templates", args)
++            templates = _parse_templates(data)
++        except SimHubCliError as exc:
++            self._login_flows.fail(flow_id, str(exc))
++            raise
++        self._login_flows.complete(flow_id)
++        logger.info("Listed %d SimHub templates", len(templates))
++        return templates
++
+     async def start_job(self, job_id: str) -> dict[str, object]:
+         """Starts the SimHub job and returns its JSON response. Raises SimHubCliError if the CLI fails."""
+         data = await asyncio.to_thread(self._run_json_command, None, "start-job", ["start-job", "--job-id", job_id])
+@@ -262,3 +283,29 @@
+     if not isinstance(data, dict):
+         raise SimHubCliError(f"SimHub CLI '{name}' returned no JSON object")
+     return data
++
++
++def _parse_templates(data: dict[str, object]) -> list[SimHubTemplate]:
++    """Pick id, name and version from a list-templates response. Deleted and deprecated templates are skipped."""
++    items = data.get("data")
++    if not isinstance(items, list):
++        raise SimHubCliError("SimHub CLI 'list-templates' response did not contain a 'data' list")
++
++    total = data.get("total")
++    if isinstance(total, int) and total > len(items):
++        # The CLI has no paging flag, so a project with many templates only shows the first page.
++        logger.warning("SimHub returned %d of %d templates; the rest are not listed", len(items), total)
++
++    tem

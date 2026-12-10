@@ -1,0 +1,29 @@
+template_id = item.get("id")
+name = item.get("name")
+version = item.get("version")
+
+missing_fields = [
+    field
+    for field, value in (
+        ("id", template_id),
+        ("name", name),
+        ("version", version),
+    )
+    if not isinstance(value, str) or not value.strip()
+]
+
+if missing_fields:
+    logger.warning(
+        "Skipping SimHub template because the following required fields "
+        "are missing or invalid: %s",
+        ", ".join(missing_fields),
+    )
+    continue
+
+templates.append(
+    SimHubTemplate(
+        id=template_id,
+        name=name,
+        version=version,
+    )
+)

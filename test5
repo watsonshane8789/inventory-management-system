@@ -1,0 +1,15 @@
+def test_parse_templates_wraps_unexpected_failures_in_the_dedicated_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(**_: object) -> None:
+        raise ValueError("boom")
+
+    monkeypatch.setattr(cli_adapter, "SimHubTemplate", broken)
+
+    with pytest.raises(SimHubTemplateParseError, match="could not be read: boom") as caught:
+        cli_adapter._parse_templates({"data": [_template()]})
+
+    assert isinstance(caught.value.__cause__, ValueError)
+
+
+def test_template_parse_error_is_a_cli_error() -> None:
+    # Keeps the existing handling: the login flow is marked failed and the API answers 502.
+    assert issubclass(SimHubTemplateParseError, SimHubCliError)

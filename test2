@@ -1,0 +1,19 @@
+import pytest
+from pydantic import ValidationError
+from step_api.adapters.exceptions import SimHubCliError, SimHubTaskNotAvailableError
+from step_api.adapters.simhub import cli_adapter
+from step_api.adapters.simhub.cli_adapter import SimHubCliAdapter, SimHubTemplate
+
+def test_simhub_template_holds_id_name_and_version() -> None:
+    template = SimHubTemplate(id="t-1", name="GATT", version="1.0.0")
+
+    assert (template.id, template.name, template.version) == ("t-1", "GATT", "1.0.0")
+
+
+@pytest.mark.parametrize("missing", ["id", "name", "version"])
+def test_simhub_template_requires_every_field(missing: str) -> None:
+    fields = {"id": "t-1", "name": "GATT", "version": "1.0.0"}
+    del fields[missing]
+
+    with pytest.raises(ValidationError):
+        SimHubTemplate(**fields)

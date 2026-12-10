@@ -1,0 +1,36 @@
+def test_simhub_project_id_has_no_built_in_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SIMHUB_PROJECT_ID", raising=False)
+
+    assert Settings(_env_file=None).simhub_project_id is None
+
+
+def test_simhub_project_id_reads_from_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SIMHUB_PROJECT_ID", "another-project")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.simhub_project_id == "another-project"
+
+
+def test_simhub_project_id_is_not_needed_in_mock_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SIMHUB_PROJECT_ID", raising=False)
+
+    settings = Settings(_env_file=None, simhub_mode="mock")
+
+    assert settings.simhub_project_id is None
+
+
+@pytest.mark.parametrize("blank", [None, ""])
+def test_simhub_project_id_is_required_in_real_mode(monkeypatch: pytest.MonkeyPatch, blank: str | None) -> None:
+    monkeypatch.delenv("SIMHUB_PROJECT_ID", raising=False)
+
+    with pytest.raises(ValidationError, match="SIMHUB_PROJECT_ID is required"):
+        Settings(_env_file=None, simhub_mode="real", simhub_project_id=blank)
+
+
+def test_simhub_project_id_is_accepted_in_real_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SIMHUB_PROJECT_ID", raising=False)
+
+    settings = Settings(_env_file=None, simhub_mode="real", simhub_project_id="project-1")
+
+    assert settings.simhub_project_id == "project-1"

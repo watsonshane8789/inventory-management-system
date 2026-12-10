@@ -1,0 +1,8 @@
+@router.get("/templates", response_model=list[SimHubTemplate])
+async def list_templates(
+    testbench: Annotated[ITestbenchPort, Depends(get_testbench_adapter)],
+    template_name: Annotated[str | None, Query(alias="templateName")] = None,
+    login_flow_id: Annotated[str | None, Header(alias=LOGIN_FLOW_HEADER)] = None,
+) -> list[SimHubTemplate]:
+    logger.debug("GET /simhub/templates templateName=%s", template_name)
+    return await testbench.list_templates(login_flow_id, template_name)

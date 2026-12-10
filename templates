@@ -1,0 +1,31 @@
+def _parse_templates(data: dict[str, object]) -> list[SimHubTemplate]:
+    """Pick id, name and version from a list-templates response. Deleted and deprecated templates are skipped.
+
+    Raises SimHubTemplateParseError if the response cannot be read.
+    """
+    try:
+        items = data.get("data")
+        if not isinstance(items, list):
+            raise SimHubTemplateParseError("SimHub CLI 'list-templates' response did not contain a 'data' list")
+
+        total = data.get("total")
+        if isinstance(total, int) and total > len(items):
+            # The CLI has no paging flag, so a project with many templates only shows the first page.
+            logger.warning("SimHub returned %d of %d templates; the rest are not listed", len(items), total)
+
+        templates: list[SimHubTemplate] = []
+        for item in items:
+            if not isinstance(item, dict) or item.get("deleted") is True:
+                continue
+            tags = item.get("tags")
+            if isinstance(tags, dict) and tags.get("deprecated") is True:
+                continue
+            template_id, name, version = item.get("id"), item.get("name"), item.get("version")
+            if not all(isinstance(value, str) and value.strip() for value in (template_id, name, version)):
+                logger.warning("Skipping SimHub template without id, name or version")
+                continue
+            templates.append(SimHubTemplate(id=str(template_id), name=str(name), version=str(version)))
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        # ValueError also covers pydantic's ValidationError.
+        raise SimHubTemplateParseError(f"SimHub CLI 'list-templates' response could not be read: {exc}") from exc
+    return templates

@@ -1,0 +1,7 @@
+      # Lints and formats staged frontend files with oxlint and Prettier.
+      - id: frontend-lint
+        name: Frontend lint and format
+        entry: uv run --frozen tools/git_hooks/frontend_lint/frontend_lint.py
+        language: system
+        files: ^src/step/apps/web/.*\.(ts|tsx|css|html)$
+        require_serial: true

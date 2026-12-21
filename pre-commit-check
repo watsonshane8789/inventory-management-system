@@ -1,0 +1,2 @@
+printf 'export const   hookTest = {a:1,b:"two"}\n' > src/step/apps/web/src/hook_test.tsx
+cat src/step/apps/web/src/hook_test.tsx

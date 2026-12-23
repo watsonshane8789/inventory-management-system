@@ -46,7 +46,7 @@ formatter, nothing ran on save or on commit, and the root `.pre-commit-config.ya
 | `tools/git_hooks/frontend_lint/__init__.py`           | New      | Package marker, same as the other hooks              |
 | `tools/git_hooks/frontend_lint/README.md`             | New      | Documentation of the hook                            |
 | `.github/workflows/pull_request.yml`                  | **To do** | Installs Node and npm dependencies before pre-commit |
-| `src/step/apps/web/linting.md`                        | New      | User documentation of linting and formatting         |
+| `src/step/apps/web/README.md`                         | Modified | Adds a section on linting and formatting             |
 
 If a one-time formatting commit was made (`npm run lint:fix` and `npm run format`), it contains only formatting
 changes in existing frontend files and is kept separate from this change.
@@ -253,10 +253,20 @@ No other CI change is needed. Pre-commit already runs in CI, and GitHub Actions 
 its fixes there. A frontend file that still needs fixing then makes the pre-commit run fail, and with it the pull
 request workflow.
 
-### `src/step/apps/web/linting.md`
+### `src/step/apps/web/README.md`
 
-User documentation: the tools, the config files, where the checks run, setup, the manual commands, how to measure the
-run time, troubleshooting and known limitations.
+A section on linting and formatting was added. The existing content of the README is unchanged. The new section is the
+user documentation of this feature and covers:
+
+- the tools and their config files, and the formatting settings,
+- where the checks run (editor on save, `git commit`, CI),
+- setup: `npm ci`, the VS Code extensions and `pre-commit install`,
+- the manual commands (`lint`, `lint:fix`, `format:check`, `format`) and how to run the pre-commit hook manually,
+- how to measure the run time with `time`,
+- what happens on commit, and why `--no-verify` should be avoided,
+- troubleshooting and known limitations.
+
+It is added to the existing README, so that the frontend documentation stays in one place.
 
 ## Behavior
 
@@ -281,7 +291,7 @@ npm run format:check   # report unformatted files
 npm run format         # format all files
 ```
 
-More details are in `src/step/apps/web/linting.md`.
+More details are in the linting and formatting section of `src/step/apps/web/README.md`.
 
 ## Open Item: CI
 
